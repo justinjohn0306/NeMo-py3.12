@@ -12,6 +12,10 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import os
+
+# Lightning 1.9 checkpoints hold OmegaConf objects that torch>=2.6's weights_only load rejects
+os.environ.setdefault("TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD", "1")
 
 from nemo.package_info import (
     __contact_emails__,

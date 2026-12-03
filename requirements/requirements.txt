@@ -1,6 +1,7 @@
 numpy>=1.18.2
 onnx>=1.7.0
-pytorch-lightning>=1.3.0
+pytorch-lightning==1.9.5
+torchmetrics==0.11.4
 python-dateutil
 torch
 wget

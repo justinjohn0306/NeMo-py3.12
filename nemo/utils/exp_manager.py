@@ -68,7 +68,7 @@ class CallbackParams:
     save_top_k: Optional[int] = 3
     save_weights_only: Optional[bool] = False
     mode: Optional[str] = "min"
-    period: Optional[int] = 1
+    every_n_epochs: Optional[int] = 1
     prefix: Optional[str] = None  # If None, exp_manager will attempt to handle the filepath
     postfix: str = ".nemo"
     save_best_model: bool = False
@@ -159,7 +159,7 @@ def exp_manager(trainer: 'pytorch_lightning.Trainer', cfg: Optional[Union[DictCo
     """
     # Add rank information to logger
     # Note: trainer.global_rank and trainer.is_global_zero are not set until trainer.fit, so have to hack around it
-    global_rank = trainer.node_rank * trainer.num_gpus + int(os.environ.get("LOCAL_RANK", 0))
+    global_rank = trainer.node_rank * trainer.num_devices + int(os.environ.get("LOCAL_RANK", 0))
     logging.rank = global_rank
 
     if cfg is None:
@@ -286,7 +286,7 @@ def error_checks(trainer: 'pytorch_lightning.Trainer', cfg: Optional[Union[DictC
             "You are running multi-node training without SLURM handling the processes."
             " Please note that this is not tested in NeMo and could result in errors."
         )
-    if trainer.num_gpus > 1 and not trainer.use_ddp:
+    if trainer.num_devices > 1 and "ddp" not in type(trainer.strategy).__name__.lower():
         logging.error(
             "You are running multi-gpu without ddp.Please note that this is not tested in NeMo and could result in "
             "errors."
@@ -355,7 +355,7 @@ def check_resume(
         logging.info(f"Resuming from {last_checkpoints[0]}")
         checkpoint = last_checkpoints[0]
 
-    trainer.resume_from_checkpoint = str(checkpoint)
+    trainer._checkpoint_connector.resume_from_checkpoint_fit_path = str(checkpoint)
 
     if is_global_rank_zero():
         # Check to see if any files exist that need to be moved
@@ -553,7 +553,7 @@ def configure_loggers(
         logger_list.append(wandb_logger)
         logging.info("WandBLogger has been set up")
 
-    trainer.logger_connector.configure_logger(logger_list)
+    trainer.loggers = logger_list
 
 
 class NeMoModelCheckpoint(ModelCheckpoint):
@@ -620,7 +620,8 @@ class NeMoModelCheckpoint(ModelCheckpoint):
         # TODO: make this work for model parallel, need to call on data parallel rank 0 and update best_model_path
         # Load the best model and then re-save it
         if self.save_best_model:
-            trainer.checkpoint_connector.restore(self.best_model_path, on_gpu=trainer.on_gpu)
+            checkpoint = torch.load(self.best_model_path, map_location='cpu')
+            pl_module.load_state_dict(checkpoint.get('state_dict', checkpoint), strict=True)
         pl_module.save_to(save_path=os.path.join(self.dirpath, self.prefix + self.postfix))
 
 
@@ -635,7 +636,7 @@ def configure_checkpointing(trainer: 'pytorch_lightning.Trainer', log_dir: Path,
                 "and create_checkpoint_callback was set to True. Please either set create_checkpoint_callback "
                 "to False, or remove ModelCheckpoint from the lightning trainer"
             )
-    if Path(trainer.weights_save_path) != Path.cwd():
+    if getattr(trainer, "weights_save_path", None) not in (None, str(Path.cwd())):
         raise CheckpointMisconfigurationError(
             "The pytorch lightning was passed weights_save_path. This variable is ignored by exp_manager"
         )
