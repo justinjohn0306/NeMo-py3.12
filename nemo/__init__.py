@@ -17,6 +17,20 @@ import os
 # Lightning 1.9 checkpoints hold OmegaConf objects that torch>=2.6's weights_only load rejects
 os.environ.setdefault("TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD", "1")
 
+import numpy as np
+
+# NeMo 1.0 and Lightning 1.9 still use aliases that numpy 2 removed
+if not hasattr(np, "sctypes"):
+    np.sctypes = {
+        "int": [np.int8, np.int16, np.int32, np.int64],
+        "uint": [np.uint8, np.uint16, np.uint32, np.uint64],
+        "float": [np.float16, np.float32, np.float64],
+        "complex": [np.complex64, np.complex128],
+        "others": [bool, object, str, bytes],
+    }
+if not hasattr(np, "Inf"):
+    np.Inf = np.inf
+
 from nemo.package_info import (
     __contact_emails__,
     __contact_names__,
